@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Observation
+import WidgetKit
 
 #if DEBUG
 /// UI tests only: premium without StoreKit, so multi-pet flows can run in the simulator.
@@ -39,12 +40,16 @@ import Observation
     }
     for (pet, offset, hour, rule, interval, english, local) in [
         (dog, 4, 9, RepeatRule.monthly, 3, "Flea and tick treatment", "Tratament antiparazitar"),
-        (cat, 1, 19, .daily, 1, "Evening medication", "Medicament de seară"),
         (cat, 20, 10, .yearly, 1, "Vaccination booster", "Rapel vaccin")] {
         var reminder = ReminderDraft(); reminder.title = romanian ? local : english
         reminder.startDay = CalendarDay(day(offset)).iso; reminder.hour = hour; reminder.recurrence = rule; reminder.interval = interval
         try store.saveReminder(reminder, pet: pet)
     }
+    // A treatment course (premium): twice a day for a week, starting tomorrow.
+    var course = ReminderDraft(); course.title = romanian ? "Tratament antibiotic" : "Antibiotic course"
+    course.startDay = CalendarDay(day(1)).iso; course.hour = 8; course.recurrence = .daily
+    course.extraTimes = [ClockTime(hour: 20, minute: 0)]; course.endDay = CalendarDay(day(7)).iso
+    try store.saveReminder(course, pet: cat)
 }
 #endif
 
@@ -52,13 +57,17 @@ import Observation
     let store: CareStore
     let notifications: NotificationScheduler
     let premium: PremiumStore
+    /// False when the app runs for UI tests (temporary store) or as the unit-test host (no StoreKit):
+    /// the real widget state on the device stays untouched.
+    var writesWidgetState = true
     init(store: CareStore, notifications: NotificationScheduler, premium: PremiumStore) {
         self.store = store; self.notifications = notifications; self.premium = premium
     }
     static func live() throws -> AppServices {
         let files = FileManager.default
-        var directory = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("PetCareTracker", isDirectory: true)
+        // Store and photos live in the App Group container so a future widget can read them (ADR 007).
+        // No fallback to the app's own container: two locations would split the data.
+        guard var directory = SharedStore.dataDirectory(files: files) else { throw CareError.persistence }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
             directory = files.temporaryDirectory.appendingPathComponent("PetCareTrackerUITests", isDirectory: true)
@@ -88,11 +97,27 @@ import Observation
             provider = UITestingPremiumProvider()
         }
         #endif
-        return AppServices(store: store, notifications: NotificationScheduler(client: SystemNotificationClient()),
-                           premium: PremiumStore(provider: provider))
+        let services = AppServices(store: store, notifications: NotificationScheduler(client: SystemNotificationClient()),
+                                   premium: PremiumStore(provider: provider))
+        #if DEBUG
+        let processInfo = ProcessInfo.processInfo
+        if processInfo.arguments.contains("--ui-testing") || processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            services.writesWidgetState = false
+        }
+        #endif
+        return services
     }
     func reconcile() async {
         await notifications.reconcile(store.reminders.map(\.definition))
+        updateWidget()
+    }
+    /// The widget cannot ask StoreKit or read the app's settings: it gets premium and language here.
+    func updateWidget() {
+        guard writesWidgetState else { return }
+        // Until StoreKit answers, isPremium is only its initial false: keep the last known state.
+        if !premium.isRefreshing { SharedStore.defaults?.set(premium.isPremium, forKey: SharedStore.premiumKey) }
+        SharedStore.defaults?.set(UserDefaults.standard.string(forKey: "appLanguage") ?? "system", forKey: SharedStore.languageKey)
+        WidgetCenter.shared.reloadAllTimelines()
     }
     func activate() async {
         store.refresh()

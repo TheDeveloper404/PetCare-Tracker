@@ -28,6 +28,8 @@ struct ContentView: View {
         .onChange(of: phase) { _, value in if value == .active { Task { await services.activate() } } }
         .onChange(of: services.store.revision) { _, _ in Task { await services.reconcile() } }
         .onChange(of: language) { _, _ in Task { await services.reconcile() } }
+        // When a check ends: covers a superseded check whose result equals the initial false (revoked premium).
+        .onChange(of: services.premium.isRefreshing) { _, refreshing in if !refreshing { services.updateWidget() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             Task { await services.reconcile() }
         }

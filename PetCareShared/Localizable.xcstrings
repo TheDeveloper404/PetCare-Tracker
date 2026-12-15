@@ -1582,23 +1582,6 @@
         }
       }
     },
-    "Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, veterinarian contacts and offline PDF health exports.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, veterinarian contacts and offline PDF health exports."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium pe viață adaugă profiluri nelimitate, grafice de greutate, intervale personalizate pentru mementouri, contactul veterinarului și exportul offline al istoricului PDF."
-          }
-        }
-      }
-    },
     "Loading photo": {
       "extractionState": "manual",
       "localizations": {
@@ -3516,6 +3499,329 @@
           "stringUnit": {
             "state": "translated",
             "value": "Datele salvate nu au fost șterse. Repornește aplicația sau încearcă din nou. Nu reinstala aplicația fără un backup."
+          }
+        }
+      }
+    },
+    "Add more times a day with premium": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add more times a day with premium"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adaugă mai multe ore pe zi cu premium"
+          }
+        }
+      }
+    },
+    "Add time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add time"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adaugă o oră"
+          }
+        }
+      }
+    },
+    "Another time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another time"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altă oră"
+          }
+        }
+      }
+    },
+    "Each reminder time must be different.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each reminder time must be different."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fiecare oră a mementoului trebuie să fie diferită."
+          }
+        }
+      }
+    },
+    "End date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End date"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dată de sfârșit"
+          }
+        }
+      }
+    },
+    "Last day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last day"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultima zi"
+          }
+        }
+      }
+    },
+    "Remove time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove time"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimină ora"
+          }
+        }
+      }
+    },
+    "Set an end date with premium": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set an end date with premium"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setează o dată de sfârșit cu premium"
+          }
+        }
+      }
+    },
+    "Treatment courses: up to 4 times a day and an end date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Treatment courses: up to 4 times a day and an end date"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tratamente: până la 4 ore pe zi și o dată de sfârșit"
+          }
+        }
+      }
+    },
+    "until %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "until %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "până la %@"
+          }
+        }
+      }
+    },
+    "Unlock the widget with Premium": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock the widget with Premium"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deblochează widgetul cu Premium"
+          }
+        }
+      }
+    },
+    "No upcoming care": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No upcoming care"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicio îngrijire programată"
+          }
+        }
+      }
+    },
+    "Next care": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next care"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Următoarea îngrijire"
+          }
+        }
+      }
+    },
+    "Deworming": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deworming"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deparazitare internă"
+          }
+        }
+      }
+    },
+    "Dental cleaning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dental cleaning"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detartraj"
+          }
+        }
+      }
+    },
+    "Upcoming reminders and appointments for your pets.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upcoming reminders and appointments for your pets."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mementourile și programările următoare ale animalelor tale."
+          }
+        }
+      }
+    },
+    "Home Screen widget with your next care": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Screen widget with your next care"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget pe ecranul principal cu următoarea îngrijire"
+          }
+        }
+      }
+    },
+    "Open PetCare to update this widget.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open PetCare to update this widget."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deschide PetCare ca să actualizezi widgetul."
+          }
+        }
+      }
+    },
+    "Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, treatment courses, a Home Screen widget, veterinarian contacts and offline PDF health exports.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, treatment courses, a Home Screen widget, veterinarian contacts and offline PDF health exports."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premium pe viață adaugă profiluri nelimitate, grafice de greutate, intervale personalizate pentru mementouri, tratamente, un widget pe ecranul principal, contactul veterinarului și exportul offline al istoricului PDF."
           }
         }
       }

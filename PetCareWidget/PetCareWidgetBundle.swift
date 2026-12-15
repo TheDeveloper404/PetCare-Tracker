@@ -12,6 +12,5 @@ import SwiftUI
 struct PetCareWidgetBundle: WidgetBundle {
     var body: some Widget {
         PetCareWidget()
-        PetCareWidgetControl()
     }
 }

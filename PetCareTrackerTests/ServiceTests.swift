@@ -34,6 +34,17 @@ import zlib
         XCTAssertEqual(Set(plan.map(\.identifier)).count, 64)
         XCTAssertEqual(plan.map(\.date), plan.map(\.date).sorted())
     }
+    // ADR 008: every dose of a course is scheduled, in order, and none after the last day.
+    func testCourseSchedulesEachTimeUntilItsEnd() {
+        let course = ReminderDefinition(id: UUID(), title: "Care", petName: "Milo", startDay: "2026-01-01", hour: 8, minute: 0, recurrence: .daily,
+                                        extraTimes: [ClockTime(hour: 12, minute: 0), ClockTime(hour: 16, minute: 0), ClockTime(hour: 20, minute: 0)],
+                                        endDay: "2026-01-03")
+        let now = CalendarDay(iso: "2025-12-31")!.date(timeZone: zone)
+        let plan = NotificationPlan.build([course], now: now, timeZone: zone)
+        XCTAssertEqual(plan.count, 12)
+        XCTAssertEqual(plan.map(\.date), plan.map(\.date).sorted())
+        XCTAssertEqual(CalendarDay(plan.last!.date, timeZone: zone).iso, "2026-01-03")
+    }
     // "Respect iOS pending-notification limits."
     func testOtherPendingRequestsArePreservedAndCountTowardsCapacity() async {
         let client = FakeNotifications()
@@ -106,6 +117,31 @@ import zlib
 }
 
 @MainActor final class PremiumTests: XCTestCase {
+    // Review fixes 5 and 6: the widget's premium flag waits for StoreKit; the app ignores the widget's language copy.
+    func testWidgetStateWaitsForStoreKitAndAppIgnoresSharedLanguage() async throws {
+        let shared = try XCTUnwrap(SharedStore.defaults)
+        let saved = (shared.object(forKey: SharedStore.premiumKey), shared.object(forKey: SharedStore.languageKey))
+        defer { shared.set(saved.0, forKey: SharedStore.premiumKey); shared.set(saved.1, forKey: SharedStore.languageKey) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = FakePurchases()
+        let services = AppServices(store: try CareStore(container: Persistence.container(inMemory: true), photos: PhotoStore(directory: directory)),
+                                   notifications: NotificationScheduler(client: FakeNotifications()), premium: PremiumStore(provider: provider))
+        shared.set(true, forKey: SharedStore.premiumKey)
+        XCTAssertTrue(services.premium.isRefreshing)
+        services.updateWidget()
+        XCTAssertTrue(shared.bool(forKey: SharedStore.premiumKey), "the initial false must not reach the widget")
+        await services.premium.refresh()
+        services.updateWidget()
+        XCTAssertFalse(shared.bool(forKey: SharedStore.premiumKey))
+        // The app on the system language must not pick up the widget's copy ("ro" left by another run).
+        let appLanguage = UserDefaults.standard.object(forKey: "appLanguage")
+        defer { UserDefaults.standard.set(appLanguage, forKey: "appLanguage") }
+        UserDefaults.standard.removeObject(forKey: "appLanguage")
+        shared.set("ro", forKey: SharedStore.languageKey)
+        XCTAssertFalse(SharedStore.isExtension)
+        XCTAssertEqual(L10n.text("Add reminder"), "Add reminder")
+    }
     // "Handle refunds and revoked entitlements."
     func testOlderEntitlementRefreshCannotOverrideNewerRevocation() async {
         let provider = FakePurchases(); provider.suspendChecks = true
@@ -270,6 +306,49 @@ import zlib
     }
 
     // "Backup: campuri optionale (lipsa = 1, fisierele vechi raman valide; valori in afara 1...12 resping arhiva); PDF: linie de contact" (approved plan)
+    // ADR 008: course fields survive a backup; older archives and invalid values are handled.
+    func testTreatmentCourseSurvivesBackupAndInvalidValuesAreRejected() async throws {
+        let pet = try populated()
+        var reminder = ReminderDraft(store.reminders[0]); reminder.recurrence = .daily
+        reminder.extraTimes = [ClockTime(hour: 21, minute: 15)]; reminder.endDay = "2099-12-31"
+        try store.saveReminder(reminder, pet: pet, reminder: store.reminders[0])
+        let service = BackupService(store: store)
+        let data = try BackupService.encode(service.snapshot())
+        try store.deletePet(pet)
+        _ = try await service.importArchive(BackupService.decode(data), premium: false)
+        XCTAssertEqual(store.reminders.first?.extraTimes, "21:15")
+        XCTAssertEqual(store.reminders.first?.endDay, "2099-12-31")
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var pets = try XCTUnwrap(object["pets"] as? [[String: Any]])
+        var reminders = try XCTUnwrap(pets[0]["reminders"] as? [[String: Any]])
+        let startDay = try XCTUnwrap(reminders[0]["startDay"] as? String)
+        for (key, value) in [("extraTimes", "25:00"), ("extraTimes", "01:00,02:00,03:00,04:00"), ("endDay", "2000-01-01")] {
+            var invalid = reminders; invalid[0][key] = value
+            if key == "endDay" { invalid[0]["startDay"] = startDay }
+            pets[0]["reminders"] = invalid; object["pets"] = pets
+            // decode() validates; an invalid course value rejects the whole archive.
+            XCTAssertThrowsError(try BackupService.decode(JSONSerialization.data(withJSONObject: object)), "\(key)=\(value)") {
+                XCTAssertEqual($0 as? CareError, .backup)
+            }
+        }
+        // Review fix 11: a hand-edited archive (later first time, end day on a one-off) is stored canonically.
+        var edited = reminders
+        edited[0]["hour"] = 20; edited[0]["minute"] = 0; edited[0]["extraTimes"] = "08:00"; edited[0]["recurrence"] = RepeatRule.never.rawValue
+        pets[0]["reminders"] = edited; object["pets"] = pets
+        try store.deletePet(try XCTUnwrap(store.pets.first))
+        _ = try await service.importArchive(BackupService.decode(JSONSerialization.data(withJSONObject: object)), premium: false)
+        let canonical = try XCTUnwrap(store.reminders.first)
+        XCTAssertEqual([canonical.hour, canonical.minute], [8, 0])
+        XCTAssertEqual(canonical.extraTimes, "20:00")
+        XCTAssertNil(canonical.endDay)
+        reminders[0].removeValue(forKey: "extraTimes"); reminders[0].removeValue(forKey: "endDay")
+        pets[0]["reminders"] = reminders; object["pets"] = pets
+        let older = try BackupService.decode(JSONSerialization.data(withJSONObject: object))
+        try store.deletePet(try XCTUnwrap(store.pets.first))
+        _ = try await service.importArchive(older, premium: false)
+        XCTAssertEqual(store.reminders.first?.extraTimes, "")
+        XCTAssertNil(store.reminders.first?.endDay)
+    }
     func testVeterinarianAndIntervalSurviveBackupAndOlderArchivesStayValid() async throws {
         let pet = try populated()
         var draft = PetDraft(pet); draft.vetName = "Happy Paws"; draft.vetPhone = "+40 21 555 0142"; draft.vetAddress = "1 Main St"

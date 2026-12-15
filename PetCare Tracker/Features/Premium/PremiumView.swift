@@ -10,7 +10,7 @@ struct PremiumView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Image(systemName: "pawprint.circle").font(.largeTitle).foregroundStyle(CareTheme.tint).accessibilityHidden(true)
                         Text("More companions. One home.").font(.title.bold())
-                        Text("Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, veterinarian contacts and offline PDF health exports.")
+                        Text("Lifetime premium adds unlimited pet profiles, weight charts, custom reminder intervals, treatment courses, a Home Screen widget, veterinarian contacts and offline PDF health exports.")
                     }.padding(.vertical, 16)
                 }
                 Section("Included with premium") {
@@ -18,6 +18,8 @@ struct PremiumView: View {
                     Label("PDF health exports", systemImage: "doc.richtext")
                     Label("Weight chart", systemImage: "chart.xyaxis.line")
                     Label("Custom reminder intervals", systemImage: "repeat")
+                    Label("Treatment courses: up to 4 times a day and an end date", systemImage: "pills")
+                    Label("Home Screen widget with your next care", systemImage: "square.grid.2x2")
                     Label("Veterinarian contact", systemImage: "cross.case")
                     Label("One-time purchase. No subscription.", systemImage: "checkmark.seal")
                 }

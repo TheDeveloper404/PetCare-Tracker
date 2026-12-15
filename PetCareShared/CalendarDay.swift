@@ -50,13 +50,48 @@ nonisolated struct ReminderDefinition: Equatable, Sendable {
     var isEnabled: Bool = true
     var completedThrough: Date?
     var interval: Int = 1
+    /// Additional daily times of a treatment course (premium); the first time is hour:minute.
+    var extraTimes: [ClockTime] = []
+    /// Last day (inclusive) of a repeating reminder; nil repeats without end.
+    var endDay: String?
+    /// All times of one occurrence day, sorted and unique, so occurrences grow monotonically.
+    var times: [ClockTime] { Array(Set([ClockTime(hour: hour, minute: minute)] + extraTimes)).sorted() }
+}
+
+/// A wall-clock time; stored as "HH:mm" in `Reminder.extraTimes`.
+nonisolated struct ClockTime: Hashable, Comparable, Sendable {
+    let hour: Int
+    let minute: Int
+    static let maxPerDay = 4
+    var isValid: Bool { (0...23).contains(hour) && (0...59).contains(minute) }
+    var text: String { String(format: "%02d:%02d", hour, minute) }
+    static func < (lhs: Self, rhs: Self) -> Bool { (lhs.hour, lhs.minute) < (rhs.hour, rhs.minute) }
+    /// Parses "HH:mm,HH:mm"; empty text is no extra time, any malformed entry makes the whole list invalid.
+    static func list(_ text: String) -> [ClockTime]? {
+        guard !text.isEmpty else { return [] }
+        // "HH:mm" plus a comma per time: anything longer cannot be a valid list (bounds crafted backups).
+        guard text.count <= maxPerDay * 6 else { return nil }
+        var result: [ClockTime] = []
+        for part in text.split(separator: ",", omittingEmptySubsequences: false) {
+            let pieces = part.split(separator: ":")
+            guard pieces.count == 2, pieces[0].count == 2, pieces[1].count == 2,
+                  let hour = Int(pieces[0]), let minute = Int(pieces[1]) else { return nil }
+            let time = ClockTime(hour: hour, minute: minute)
+            guard time.isValid else { return nil }
+            result.append(time)
+        }
+        return result
+    }
+    static func text(_ times: [ClockTime]) -> String { times.map(\.text).joined(separator: ",") }
 }
 
 nonisolated enum ReminderCalendar {
     /// Monthly/yearly repetitions retain the original day, clamping to the month's last day.
     static func occurrence(_ item: ReminderDefinition, index: Int, timeZone: TimeZone) -> Date? {
         guard index >= 0, let anchor = CalendarDay(iso: item.startDay) else { return nil }
-        let index = index * max(1, item.interval)
+        let times = item.times
+        let time = times[index % times.count]
+        let index = (index / times.count) * max(1, item.interval)
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         let day: CalendarDay
         switch item.recurrence {
@@ -74,24 +109,24 @@ nonisolated enum ReminderCalendar {
             guard let value = CalendarDay(iso: String(format: "%04d-%02d-%02d", c.year!, c.month!, min(anchor.day, days.count))) else { return nil }
             day = value
         }
-        return day.instant(hour: item.hour, minute: item.minute, timeZone: timeZone)
+        if item.recurrence != .never, let end = item.endDay, day.iso > end { return nil }
+        return day.instant(hour: time.hour, minute: time.minute, timeZone: timeZone)
     }
 
     static func next(_ item: ReminderDefinition, after date: Date, timeZone: TimeZone = .current) -> Date? {
         guard item.isEnabled, let start = occurrence(item, index: 0, timeZone: timeZone) else { return nil }
         let threshold = max(date, item.completedThrough ?? .distantPast)
         if start > threshold { return start }
-        guard item.recurrence != .never else { return nil }
         // Binary search avoids iterating years of daily reminders on every activation.
         var lower = 0, upper = 1
         while let value = occurrence(item, index: upper, timeZone: timeZone), value <= threshold {
             lower = upper; upper *= 2
             guard upper < 4_000_000 else { return nil }
         }
+        // Occurrences end with nil (one-off times used up, or past the end day): nil counts as "after".
         while lower + 1 < upper {
             let middle = (lower + upper) / 2
-            guard let value = occurrence(item, index: middle, timeZone: timeZone) else { return nil }
-            if value <= threshold { lower = middle } else { upper = middle }
+            if let value = occurrence(item, index: middle, timeZone: timeZone), value <= threshold { lower = middle } else { upper = middle }
         }
         return occurrence(item, index: upper, timeZone: timeZone)
     }

@@ -1,0 +1,34 @@
+{
+  "identifier": "572B790A-8A42-46FC-8F4B-9F57CCFAD79B",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "6.99",
+      "familyShareable": false,
+      "internalID": "5A1C0D2E",
+      "localizations": [
+        {
+          "description": "Local simulator testing only.",
+          "displayName": "Lifetime Premium",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ro.acl-smartsoftware.petcaretracker.premium.lifetime",
+      "referenceName": "Lifetime Premium — local Run only",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "0",
+    "_developerTeamID": "",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

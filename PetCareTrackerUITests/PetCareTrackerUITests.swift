@@ -10,16 +10,19 @@ import XCTest
         app.launch()
         return app
     }
+    // Slow CI simulators can drop a tap made while a sheet is still presenting, so focus is confirmed before typing.
+    func enter(_ text: String, into field: XCUIElement) {
+        field.tap()
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        if XCTWaiter.wait(for: [focused], timeout: 5) != .completed { field.tap() }
+        field.typeText(text)
+    }
     func addPet(_ app: XCUIApplication, name: String) {
         app.tabBars.buttons["Pets"].tap()
         app.buttons["addPet"].tap()
         let field = app.textFields["petName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        // Slow CI simulators can drop a tap made while the editor sheet is still presenting.
-        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
-        if XCTWaiter.wait(for: [focused], timeout: 5) != .completed { field.tap() }
-        field.typeText(name)
+        enter(name, into: field)
         let save = app.buttons["savePet"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
@@ -34,7 +37,7 @@ import XCTest
         app.buttons["addRecord"].tap()
         let title = app.textFields["recordTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Annual vaccination")
+        enter("Annual vaccination", into: title)
         app.buttons["saveRecord"].tap()
         XCTAssertTrue(app.staticTexts["Annual vaccination"].waitForExistence(timeout: 5))
         let history = XCTAttachment(screenshot: app.screenshot())
@@ -47,7 +50,7 @@ import XCTest
         app.buttons["editPet"].tap()
         let name = app.textFields["petName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap(); name.typeText(" updated")
+        enter(" updated", into: name)
         app.buttons["savePet"].tap()
         XCTAssertTrue(app.navigationBars["Milo updated"].waitForExistence(timeout: 5))
         app.swipeUp()
@@ -73,13 +76,13 @@ import XCTest
         app.buttons["dashboardAddRecord"].tap()
         let title = app.textFields["recordTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Dashboard vaccination")
+        enter("Dashboard vaccination", into: title)
         app.buttons["saveRecord"].tap()
         XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
         app.buttons["dashboardAddReminder"].tap()
         let reminder = app.textFields["reminderTitle"]
         XCTAssertTrue(reminder.waitForExistence(timeout: 5))
-        reminder.tap(); reminder.typeText("Dashboard care")
+        enter("Dashboard care", into: reminder)
         app.swipeUp()
         let enabled = app.switches["Enabled"]
         enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -89,7 +92,7 @@ import XCTest
         app.buttons["dashboardAddWeight"].tap()
         let weight = app.textFields["weightValue"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5))
-        weight.tap(); weight.typeText("4.7")
+        enter("4.7", into: weight)
         XCTAssertEqual(weight.value as? String, "4.7")
         app.buttons["Save"].tap()
         app.tabBars.buttons["Pets"].tap()
@@ -110,13 +113,13 @@ import XCTest
         app.buttons["addRecord"].tap()
         var title = app.textFields["recordTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Annual vaccination")
+        enter("Annual vaccination", into: title)
         app.buttons["saveRecord"].tap()
         app.buttons["addRecord"].tap()
         app.buttons["recordCategory"].tap()
         app.buttons["Care note"].tap()
         title = app.textFields["recordTitle"]
-        title.tap(); title.typeText("Grooming note")
+        enter("Grooming note", into: title)
         app.buttons["saveRecord"].tap()
         app.buttons["historyCategory"].tap()
         app.buttons["Care note"].tap()
@@ -128,7 +131,7 @@ import XCTest
         app.buttons["Edit record"].tap()
         title = app.textFields["recordTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText(" updated")
+        enter(" updated", into: title)
         app.buttons["saveRecord"].tap()
         XCTAssertTrue(app.navigationBars["Annual vaccination updated"].waitForExistence(timeout: 5))
         app.buttons["Delete record"].tap()
@@ -193,7 +196,7 @@ import XCTest
         app.buttons["recordCategory"].tap()
         app.buttons["Appointment"].tap()
         let title = app.textFields["recordTitle"]
-        title.tap(); title.typeText("Vet appointment")
+        enter("Vet appointment", into: title)
         app.buttons["saveRecord"].tap()
         app.staticTexts["Vet appointment"].tap()
         app.buttons["Add reminder"].tap()
@@ -209,12 +212,14 @@ import XCTest
         var components = calendar.dateComponents([.year, .month], from: nextMonth)
         components.day = 15
         let movedDate = calendar.date(from: components)!
-        let dayFormat = DateFormatter()
-        dayFormat.locale = Locale(identifier: "en_US")
-        dayFormat.dateFormat = "EEEE, d MMMM"
+        let monthFormat = DateFormatter()
+        monthFormat.locale = Locale(identifier: "en_US")
+        monthFormat.dateFormat = "MMMM"
         app.buttons["DatePicker.NextMonth"].tap()
-        let day = app.buttons[dayFormat.string(from: movedDate)]
-        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        // Match the day by month name + day number: the label order ("Tuesday, 15 December" vs
+        // "Tuesday, December 15") follows the simulator region, and a slow CI simulator needs a longer wait.
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", monthFormat.string(from: movedDate), "15")).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 20), app.debugDescription)
         day.tap()
         if app.buttons["PopoverDismissRegion"].exists { app.buttons["PopoverDismissRegion"].tap() }
         let month = movedDate.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: "en_US")))
@@ -243,7 +248,7 @@ import XCTest
         app.buttons["addRecord"].tap()
         let title = app.textFields["recordTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Restored vaccination")
+        enter("Restored vaccination", into: title)
         app.buttons["saveRecord"].tap()
         app.tabBars.buttons["Settings"].tap()
         app.swipeUp()
@@ -271,6 +276,13 @@ import XCTest
         let file = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", exportedName)).firstMatch
         // Slow CI simulators can drop the tap; the button stays hittable only while the picker is not shown.
         if !file.waitForExistence(timeout: 5), app.buttons["Import backup"].isHittable { app.buttons["Import backup"].tap() }
+        // On CI the just-saved file can be missing from Recents ("No Recents"): open Browse › On My iPhone, where it was saved.
+        if !file.waitForExistence(timeout: 10) {
+            let browse = app.buttons["Browse"]
+            if browse.exists { browse.tap() }
+            let onDevice = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
+            if onDevice.waitForExistence(timeout: 10) { onDevice.tap() }
+        }
         XCTAssertTrue(file.waitForExistence(timeout: 15), "Missing exported file \(exportedName)\n" + app.debugDescription)
         file.tap()
         let confirm = app.popovers.buttons["Import backup"]
@@ -290,7 +302,7 @@ import XCTest
         chosenPet.tap()
         let chosenTitle = app.textFields["recordTitle"]
         XCTAssertTrue(chosenTitle.waitForExistence(timeout: 5))
-        chosenTitle.tap(); chosenTitle.typeText("Local only")
+        enter("Local only", into: chosenTitle)
         app.buttons["saveRecord"].tap()
         app.tabBars.buttons["Pets"].tap()
         app.staticTexts["Backup Milo"].firstMatch.tap()
@@ -313,7 +325,7 @@ import XCTest
         let field = app.textFields["petName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.placeholderValue, "Nume")
-        field.tap(); field.typeText("Luna")
+        enter("Luna", into: field)
         app.buttons["savePet"].tap()
         XCTAssertTrue(app.staticTexts["Luna"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Câine"].exists)
@@ -321,7 +333,7 @@ import XCTest
         app.buttons["dashboardAddWeight"].tap()
         let weight = app.textFields["weightValue"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5))
-        weight.tap(); weight.typeText("4,7")
+        enter("4,7", into: weight)
         XCTAssertEqual(weight.value as? String, "4,7")
         app.buttons["Salvează"].tap()
         app.tabBars.buttons["Animale"].tap()
@@ -347,7 +359,7 @@ import XCTest
             app.buttons["addRecord"].tap()
             let title = app.textFields["recordTitle"]
             XCTAssertTrue(title.waitForExistence(timeout: 5))
-            title.tap(); title.typeText(name)
+            enter(name, into: title)
             app.buttons["saveRecord"].tap()
         }
         // A category without records is a filter miss, not an empty history.
@@ -359,7 +371,7 @@ import XCTest
         app.buttons["All records"].tap()
         let search = app.searchFields["Search records"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.tap(); search.typeText("groom")
+        enter("groom", into: search)
         XCTAssertTrue(app.staticTexts["Grooming note"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Annual vaccination"].exists)
         search.typeText("zzz")
@@ -374,7 +386,7 @@ import XCTest
             app.buttons["Add weight"].tap()
             let weight = app.textFields["weightValue"]
             XCTAssertTrue(weight.waitForExistence(timeout: 5))
-            weight.tap(); weight.typeText(value)
+            enter(value, into: weight)
             app.buttons["Save"].tap()
             XCTAssertTrue(app.buttons["Add weight"].waitForExistence(timeout: 5))
         }
@@ -403,14 +415,14 @@ import XCTest
         app.buttons["addPet"].tap()
         let name = app.textFields["petName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap(); name.typeText("Spike")
+        enter("Spike", into: name)
         XCTAssertFalse(app.textFields["customSpecies"].exists)
         app.buttons["petSpecies"].tap()
         XCTAssertTrue(app.buttons["Hamster"].waitForExistence(timeout: 5))
         app.buttons["Other"].tap()
         let custom = app.textFields["customSpecies"]
         XCTAssertTrue(custom.waitForExistence(timeout: 5))
-        custom.tap(); custom.typeText("Hedgehog")
+        enter("Hedgehog", into: custom)
         app.buttons["savePet"].tap()
         XCTAssertTrue(app.staticTexts["Hedgehog"].waitForExistence(timeout: 5))
         app.staticTexts["Spike"].firstMatch.tap()
@@ -451,15 +463,15 @@ import XCTest
         app.buttons["editPet"].tap()
         let clinic = app.textFields["vetName"]
         XCTAssertTrue(clinic.waitForExistence(timeout: 5))
-        clinic.tap(); clinic.typeText("Happy Paws")
+        enter("Happy Paws", into: clinic)
         let phone = app.textFields["vetPhone"]
-        phone.tap(); phone.typeText("0215550142")
+        enter("0215550142", into: phone)
         app.buttons["savePet"].tap()
         XCTAssertTrue(app.staticTexts["Happy Paws"].waitForExistence(timeout: 5))
         app.buttons["Add reminder"].tap()
         let title = app.textFields["reminderTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Flea treatment")
+        enter("Flea treatment", into: title)
         app.buttons["reminderRepeat"].tap()
         app.buttons["Monthly"].tap()
         let increment = app.buttons["reminderInterval-Increment"]
@@ -494,6 +506,52 @@ import XCTest
         app.terminate()
     }
 
+    // ADR 008: treatment courses (several times a day, end date) are premium; free opens the paywall.
+    func testTreatmentCourseRequiresPremiumAndShowsSchedule() {
+        continueAfterFailure = false
+        var app = launch()
+        addPet(app, name: "Milo")
+        app.staticTexts["Milo"].firstMatch.tap()
+        app.buttons["Add reminder"].tap()
+        XCTAssertTrue(app.buttons["reminderRepeat"].waitForExistence(timeout: 5))
+        app.buttons["reminderRepeat"].tap()
+        app.buttons["Daily"].tap()
+        XCTAssertTrue(app.buttons["endDateLocked"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["reminderEndToggle"].exists)
+        XCTAssertFalse(app.buttons["addReminderTime"].exists)
+        app.buttons["timesLocked"].tap()
+        XCTAssertTrue(app.staticTexts["Treatment courses: up to 4 times a day and an end date"].waitForExistence(timeout: 5))
+        app.terminate()
+
+        app = launch(reset: false, premium: true)
+        app.tabBars.buttons["Pets"].tap()
+        app.staticTexts["Milo"].firstMatch.tap()
+        app.buttons["Add reminder"].tap()
+        let title = app.textFields["reminderTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        enter("Antibiotic", into: title)
+        app.buttons["addReminderTime"].tap()
+        XCTAssertTrue(app.buttons["removeReminderTime"].waitForExistence(timeout: 5))
+        app.buttons["reminderRepeat"].tap()
+        app.buttons["Daily"].tap()
+        let endToggle = app.switches["reminderEndToggle"]
+        XCTAssertTrue(endToggle.waitForExistence(timeout: 5))
+        // The title keyboard can still cover the lower rows: scroll first, then tap the switch itself.
+        app.swipeUp()
+        endToggle.switches.firstMatch.tap()
+        XCTAssertEqual(endToggle.value as? String, "1", app.debugDescription)
+        // Disabled so the system notification permission alert does not interrupt the flow.
+        app.swipeUp()
+        app.switches["Enabled"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        app.buttons["saveReminder"].tap()
+        app.tabBars.buttons["Reminders"].tap()
+        XCTAssertTrue(app.staticTexts["Antibiotic"].waitForExistence(timeout: 5))
+        let schedule = app.staticTexts.matching(identifier: "reminderSchedule").firstMatch
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(schedule.label.hasPrefix("Daily · ") && schedule.label.contains(", ") && schedule.label.contains(" · until "), schedule.label)
+        app.terminate()
+    }
+
     // "Persist reminder definitions independently from scheduled system notifications."
     func testWeightAndReminderRemainVisibleWithoutAlerts() {
         continueAfterFailure = false
@@ -503,13 +561,13 @@ import XCTest
         app.buttons["Add weight"].tap()
         let weight = app.textFields["weightValue"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5))
-        weight.tap(); weight.typeText("4.2")
+        enter("4.2", into: weight)
         app.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["Add reminder"].waitForExistence(timeout: 5))
         app.buttons["Add reminder"].tap()
         let title = app.textFields["reminderTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.tap(); title.typeText("Custom care")
+        enter("Custom care", into: title)
         app.swipeUp()
         let enabled = app.switches["Enabled"]
         enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -554,8 +612,15 @@ import XCTest
             capture("3-weight")
             tabs.element(boundBy: 2).tap()
             capture("4-reminders")
+            let course = app.staticTexts[language == "ro" ? "Tratament antibiotic" : "Antibiotic course"].firstMatch
+            XCTAssertTrue(course.waitForExistence(timeout: 5))
+            course.tap()
+            XCTAssertTrue(app.buttons["addReminderTime"].waitForExistence(timeout: 5))
+            capture("5-treatment")
+            // Back to the list: Cancel is the first navigation bar button, in both languages.
+            app.navigationBars.buttons.element(boundBy: 0).tap()
             tabs.element(boundBy: 3).tap()
-            capture("5-settings")
+            capture("7-settings")
             app.terminate()
         }
     }

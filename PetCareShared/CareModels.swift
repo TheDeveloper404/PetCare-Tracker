@@ -8,21 +8,25 @@ nonisolated enum PetCareSchemaV1: VersionedSchema {
     }
 
     @Model nonisolated final class Pet {
-        @Attribute(.unique) var id: UUID
-        var name: String
-        var species: String
-        var breed: String
+        var id: UUID = UUID()
+        var name: String = ""
+        var species: String = ""
+        var breed: String = ""
         var birthDay: String?
-        var sex: String
-        var microchip: String
-        var notes: String
+        var sex: String = ""
+        var microchip: String = ""
+        var notes: String = ""
         var photoName: String?
         var vetName: String = ""
         var vetPhone: String = ""
         var vetAddress: String = ""
-        @Relationship(deleteRule: .cascade, inverse: \CareRecord.pet) var records: [CareRecord] = []
-        @Relationship(deleteRule: .cascade, inverse: \Reminder.pet) var reminders: [Reminder] = []
-        @Relationship(deleteRule: .cascade, inverse: \WeightEntry.pet) var weights: [WeightEntry] = []
+        // To-many relationships are optional in storage (CloudKit rule, ADR 007); callers use the accessors below.
+        @Relationship(deleteRule: .cascade, inverse: \CareRecord.pet) var recordItems: [CareRecord]? = []
+        @Relationship(deleteRule: .cascade, inverse: \Reminder.pet) var reminderItems: [Reminder]? = []
+        @Relationship(deleteRule: .cascade, inverse: \WeightEntry.pet) var weightItems: [WeightEntry]? = []
+        var records: [CareRecord] { recordItems ?? [] }
+        var reminders: [Reminder] { reminderItems ?? [] }
+        var weights: [WeightEntry] { weightItems ?? [] }
 
         init(id: UUID = UUID(), name: String, species: String) {
             self.id = id; self.name = name; self.species = species
@@ -31,14 +35,15 @@ nonisolated enum PetCareSchemaV1: VersionedSchema {
     }
 
     @Model nonisolated final class CareRecord {
-        @Attribute(.unique) var id: UUID
+        var id: UUID = UUID()
         var pet: Pet?
-        var categoryRaw: String
-        var title: String
-        var day: String
-        var notes: String
+        var categoryRaw: String = RecordCategory.note.rawValue
+        var title: String = ""
+        var day: String = ""
+        var notes: String = ""
         var appointmentAt: Date?
-        @Relationship(deleteRule: .cascade, inverse: \Reminder.record) var reminders: [Reminder] = []
+        @Relationship(deleteRule: .cascade, inverse: \Reminder.record) var reminderItems: [Reminder]? = []
+        var reminders: [Reminder] { reminderItems ?? [] }
 
         init(id: UUID = UUID(), pet: Pet, category: RecordCategory, title: String, day: String, notes: String = "", appointmentAt: Date? = nil) {
             self.id = id; self.pet = pet; categoryRaw = category.rawValue
@@ -48,17 +53,20 @@ nonisolated enum PetCareSchemaV1: VersionedSchema {
     }
 
     @Model nonisolated final class Reminder {
-        @Attribute(.unique) var id: UUID
+        var id: UUID = UUID()
         var pet: Pet?
         var record: CareRecord?
-        var title: String
-        var startDay: String
-        var hour: Int
-        var minute: Int
-        var recurrenceRaw: String
-        var isEnabled: Bool
+        var title: String = ""
+        var startDay: String = ""
+        var hour: Int = 9
+        var minute: Int = 0
+        var recurrenceRaw: String = RepeatRule.never.rawValue
+        var isEnabled: Bool = true
         var completedThrough: Date?
         var interval: Int = 1
+        /// Treatment course (ADR 008): extra daily times "HH:mm,HH:mm" and the last day of a repeating reminder.
+        var extraTimes: String = ""
+        var endDay: String?
 
         init(id: UUID = UUID(), pet: Pet, title: String, startDay: String, hour: Int, minute: Int, recurrence: RepeatRule = .never, record: CareRecord? = nil) {
             self.id = id; self.pet = pet; self.title = title; self.startDay = startDay
@@ -69,16 +77,17 @@ nonisolated enum PetCareSchemaV1: VersionedSchema {
         var definition: ReminderDefinition {
             ReminderDefinition(id: id, title: title, petName: pet?.name ?? "", startDay: startDay,
                                hour: hour, minute: minute, recurrence: recurrence,
-                               isEnabled: isEnabled && pet != nil, completedThrough: completedThrough, interval: interval)
+                               isEnabled: isEnabled && pet != nil, completedThrough: completedThrough, interval: interval,
+                               extraTimes: ClockTime.list(extraTimes) ?? [], endDay: recurrence == .never ? nil : endDay)
         }
     }
 
     @Model nonisolated final class WeightEntry {
-        @Attribute(.unique) var id: UUID
+        var id: UUID = UUID()
         var pet: Pet?
-        var day: String
-        var kilograms: Double
-        var notes: String
+        var day: String = ""
+        var kilograms: Double = 0
+        var notes: String = ""
 
         init(id: UUID = UUID(), pet: Pet, day: String, kilograms: Double, notes: String = "") {
             self.id = id; self.pet = pet; self.day = day; self.kilograms = kilograms; self.notes = notes

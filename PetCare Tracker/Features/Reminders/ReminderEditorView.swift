@@ -17,6 +17,20 @@ import Observation
             }
         }
     }
+    /// A new extra time 4 hours after the latest one, skipping times already chosen.
+    func addTime() {
+        let taken = Set([ClockTime(hour: draft.hour, minute: draft.minute)] + draft.extraTimes)
+        let latest = taken.max() ?? ClockTime(hour: draft.hour, minute: draft.minute)
+        var hour = latest.hour
+        repeat { hour = (hour + 4) % 24 } while taken.contains(ClockTime(hour: hour, minute: latest.minute))
+        draft.extraTimes.append(ClockTime(hour: hour, minute: latest.minute))
+    }
+    /// A 7-day course by default when the end date is switched on.
+    func setHasEndDay(_ on: Bool) {
+        guard on else { draft.endDay = nil; return }
+        let start = CalendarDay(iso: draft.startDay)?.date() ?? Date()
+        draft.endDay = CalendarDay(Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start).iso
+    }
     func save(services: AppServices, pet: Pet, record: CareRecord?) async -> Bool {
         guard !isSaving else { return false }
         isSaving = true
@@ -54,6 +68,31 @@ struct ReminderEditorView: View {
                         let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
                         model.draft.hour = parts.hour ?? 9; model.draft.minute = parts.minute ?? 0
                     }), displayedComponents: .hourAndMinute)
+                    ForEach(Array(model.draft.extraTimes.enumerated()), id: \.offset) { index, _ in
+                        HStack {
+                            DatePicker("Another time", selection: Binding(get: {
+                                let time = model.draft.extraTimes.indices.contains(index) ? model.draft.extraTimes[index] : ClockTime(hour: 9, minute: 0)
+                                return Calendar.current.date(from: DateComponents(hour: time.hour, minute: time.minute)) ?? Date()
+                            }, set: {
+                                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                                guard model.draft.extraTimes.indices.contains(index) else { return }
+                                model.draft.extraTimes[index] = ClockTime(hour: parts.hour ?? 9, minute: parts.minute ?? 0)
+                            }), displayedComponents: .hourAndMinute)
+                            Button("Remove time", systemImage: "minus.circle.fill") { model.draft.extraTimes.remove(at: index) }
+                                .labelStyle(.iconOnly).foregroundStyle(.red).buttonStyle(.borderless)
+                                .accessibilityIdentifier("removeReminderTime")
+                        }
+                    }
+                    if 1 + model.draft.extraTimes.count < ClockTime.maxPerDay {
+                        // Times saved while premium was active stay editable; adding more needs premium.
+                        if services.premium.isPremium {
+                            Button("Add time", systemImage: "plus.circle") { model.addTime() }
+                                .accessibilityIdentifier("addReminderTime")
+                        } else {
+                            Button("Add more times a day with premium", systemImage: "clock.badge") { paywall = true }
+                                .disabled(services.premium.isRefreshing).accessibilityIdentifier("timesLocked")
+                        }
+                    }
                     Picker("Repeat", selection: $model.draft.recurrence) {
                         ForEach(RepeatRule.allCases) { Text($0.title).tag($0) }
                     }.accessibilityIdentifier("reminderRepeat")
@@ -66,6 +105,17 @@ struct ReminderEditorView: View {
                         } else {
                             Button("Set a custom interval with premium", systemImage: "repeat") { paywall = true }
                                 .disabled(services.premium.isRefreshing).accessibilityIdentifier("intervalLocked")
+                        }
+                        // An end date saved while premium was active stays editable.
+                        if services.premium.isPremium || model.draft.endDay != nil {
+                            Toggle("End date", isOn: Binding(get: { model.draft.endDay != nil }, set: { model.setHasEndDay($0) }))
+                                .accessibilityIdentifier("reminderEndToggle")
+                            if model.draft.endDay != nil {
+                                DayPicker(title: "Last day", iso: Binding(get: { model.draft.endDay ?? model.draft.startDay }, set: { model.draft.endDay = $0 }))
+                            }
+                        } else {
+                            Button("Set an end date with premium", systemImage: "calendar.badge.clock") { paywall = true }
+                                .disabled(services.premium.isRefreshing).accessibilityIdentifier("endDateLocked")
                         }
                     }
                     Toggle("Enabled", isOn: $model.draft.isEnabled)
@@ -89,6 +139,9 @@ struct ReminderEditorView: View {
             }
             .disabled(model.isSaving)
             .navigationTitle(L10n.text(model.reminder == nil ? "Add reminder" : "Edit reminder")).navigationBarTitleDisplayMode(.inline)
+            // Opened from a list row the editor is pushed: Cancel already goes back, a second Back button
+            // only squeezed the title ("Editează me…").
+            .navigationBarBackButtonHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -110,6 +163,7 @@ struct ReminderEditorView: View {
 }
 
 struct ReminderRow: View {
+    @Environment(\.locale) private var locale
     let reminder: Reminder
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -120,8 +174,22 @@ struct ReminderRow: View {
                     Text(due, format: .dateTime.day().month().hour().minute())
                 }.font(.subheadline)
             } else { Text("Inactive").font(.subheadline).foregroundStyle(.secondary) }
-            Text(reminder.recurrence.title(interval: reminder.interval)).font(.caption).foregroundStyle(.secondary)
+            Text(schedule).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("reminderSchedule")
         }.padding(.vertical, 4)
+    }
+    /// "Daily", or for a treatment course "Daily · 08:00, 20:00 · until 20 Dec".
+    private var schedule: String {
+        let definition = reminder.definition
+        var parts = [reminder.recurrence.title(interval: reminder.interval)]
+        if definition.times.count > 1 {
+            parts.append(definition.times.compactMap { time in
+                Calendar.current.date(from: DateComponents(hour: time.hour, minute: time.minute))?.formatted(.dateTime.hour().minute().locale(locale))
+            }.joined(separator: ", "))
+        }
+        if let end = definition.endDay.flatMap(CalendarDay.init(iso:)) {
+            parts.append(String(format: L10n.text("until %@"), end.date().formatted(.dateTime.day().month().locale(locale))))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

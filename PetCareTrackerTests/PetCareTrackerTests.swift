@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import CoreData
 @testable import PetCare_Tracker
 
 @MainActor final class PersistenceTests: XCTestCase {
@@ -69,6 +70,27 @@ import SwiftData
         first = nil
         let reopened = try CareStore(container: Persistence.container(url: url), photos: store.photos)
         XCTAssertEqual(reopened.pets.first?.name, "Survives restart")
+    }
+    // ADR 007: the app's data lives in the App Group container; startup fails without the entitlement.
+    func testAppGroupContainerIsAvailable() {
+        XCTAssertNotNil(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupID))
+    }
+    // ADR 007: schema V1 must stay CloudKit-compatible so iCloud sync needs no migration.
+    func testSchemaIsCloudKitCompatible() throws {
+        let model = try XCTUnwrap(NSManagedObjectModel.makeManagedObjectModel(for: PetCareSchemaV1.models))
+        XCTAssertEqual(model.entities.count, 4)
+        for entity in model.entities {
+            let name = entity.name ?? "?"
+            XCTAssertTrue(entity.uniquenessConstraints.isEmpty, "\(name) has a unique constraint")
+            for attribute in entity.attributesByName.values {
+                XCTAssertTrue(attribute.isOptional || attribute.defaultValue != nil,
+                              "\(name).\(attribute.name) is non-optional without a default")
+            }
+            for relationship in entity.relationshipsByName.values {
+                XCTAssertTrue(relationship.isOptional, "\(name).\(relationship.name) is not optional")
+                XCTAssertNotEqual(relationship.deleteRule, .denyDeleteRule, "\(name).\(relationship.name) uses deny")
+            }
+        }
     }
     // "Weight measurements" / "Allow users to: Add records Edit records Delete records"
     func testWeightEditingAndDeletionUsesCanonicalKilograms() throws {
@@ -196,6 +218,61 @@ import SwiftData
         try store.saveReminder(reminder, pet: pet, reminder: saved)
         XCTAssertEqual(saved.interval, 1)
     }
+    // ADR 008: validation, sorted storage and completion of a treatment course.
+    func testTreatmentCourseValidationStorageAndCompletion() throws {
+        var petDraft = PetDraft(); petDraft.name = "Milo"
+        let pet = try store.savePet(petDraft, premium: true)
+        var draft = ReminderDraft(); draft.title = "Antibiotic"; draft.startDay = "2026-03-01"; draft.recurrence = .daily
+        draft.hour = 20; draft.minute = 0
+        draft.extraTimes = [ClockTime(hour: 20, minute: 0)]
+        XCTAssertThrowsError(try store.saveReminder(draft, pet: pet)) { XCTAssertEqual($0 as? CareError, .invalidTimes) }
+        draft.extraTimes = (1...4).map { ClockTime(hour: $0, minute: 0) }
+        XCTAssertThrowsError(try store.saveReminder(draft, pet: pet)) { XCTAssertEqual($0 as? CareError, .invalidDate) }
+        draft.extraTimes = [ClockTime(hour: 8, minute: 0)]; draft.endDay = "2026-02-28"
+        XCTAssertThrowsError(try store.saveReminder(draft, pet: pet)) { XCTAssertEqual($0 as? CareError, .invalidDate) }
+        XCTAssertTrue(store.reminders.isEmpty)
+        draft.endDay = "2026-03-02"
+        let saved = try store.saveReminder(draft, pet: pet)
+        XCTAssertEqual([saved.hour, saved.minute], [8, 0])
+        XCTAssertEqual(saved.extraTimes, "20:00")
+        XCTAssertEqual(ReminderDraft(saved).endDay, "2026-03-02")
+        // Doses are completed one by one; after the last one the course switches itself off.
+        let zone = TimeZone.current
+        for _ in 0..<3 { try store.completeReminder(saved, now: CalendarDay(iso: "2026-02-01")!.date(timeZone: zone)) }
+        XCTAssertTrue(saved.isEnabled)
+        try store.completeReminder(saved, now: CalendarDay(iso: "2026-02-01")!.date(timeZone: zone))
+        XCTAssertFalse(saved.isEnabled)
+        // Review fix 3: extending the course keeps its history.
+        var longer = ReminderDraft(saved); longer.isEnabled = true; longer.endDay = "2026-03-03"
+        let doneThrough = saved.completedThrough
+        try store.saveReminder(longer, pet: pet, reminder: saved)
+        XCTAssertEqual(saved.completedThrough, doneThrough)
+        XCTAssertEqual(CalendarDay(try XCTUnwrap(ReminderCalendar.due(saved.definition))).iso, "2026-03-03")
+        // Changing the times clears the completion history; a one-off drops the end day.
+        var edit = ReminderDraft(saved); edit.isEnabled = true; edit.extraTimes = [ClockTime(hour: 14, minute: 0)]
+        try store.saveReminder(edit, pet: pet, reminder: saved)
+        XCTAssertNil(saved.completedThrough)
+        edit.recurrence = .never
+        try store.saveReminder(edit, pet: pet, reminder: saved)
+        XCTAssertNil(saved.endDay)
+    }
+    // Review fix 4: marking the missed 08:00 dose at 21:00 leaves the 20:00 dose due; earlier days are skipped.
+    func testMarkAsDoneKeepsLaterDosesOfTodayAndSkipsEarlierDays() throws {
+        var petDraft = PetDraft(); petDraft.name = "Milo"
+        let pet = try store.savePet(petDraft, premium: true)
+        var draft = ReminderDraft(); draft.title = "Antibiotic"; draft.startDay = "2026-03-01"; draft.recurrence = .daily
+        draft.hour = 8; draft.minute = 0; draft.extraTimes = [ClockTime(hour: 20, minute: 0)]
+        let reminder = try store.saveReminder(draft, pet: pet)
+        let zone = TimeZone.current
+        let evening = CalendarDay(iso: "2026-03-01")!.instant(hour: 21, minute: 0, timeZone: zone)!
+        try store.completeReminder(reminder, now: evening)
+        XCTAssertEqual(ReminderCalendar.due(reminder.definition), CalendarDay(iso: "2026-03-01")!.instant(hour: 20, minute: 0, timeZone: zone))
+        // Three days later, one tap skips the missed days; today's 08:00 is the next due dose.
+        let later = CalendarDay(iso: "2026-03-04")!.instant(hour: 7, minute: 0, timeZone: zone)!
+        try store.completeReminder(reminder, now: later)
+        XCTAssertEqual(ReminderCalendar.due(reminder.definition), CalendarDay(iso: "2026-03-04")!.instant(hour: 8, minute: 0, timeZone: zone))
+        XCTAssertTrue(reminder.isEnabled)
+    }
     // "Daca marchezi accidental un memento nerecurent ca finalizat, apoi il reactivezi fara schimbarea datei, acesta ramane neprogramat."
     func testReenablingCompletedOneOffSchedulesItsOriginalFutureDate() throws {
         var petDraft = PetDraft(); petDraft.name = "Milo"
@@ -284,6 +361,62 @@ import SwiftData
 }
 
 @MainActor final class CalendarTests: XCTestCase {
+    // ADR 008: a treatment course repeats several times a day and stops after its last day.
+    func testTreatmentCourseTimesAndEndDay() {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
+        let item = ReminderDefinition(id: UUID(), title: "Antibiotic", petName: "Milo", startDay: "2026-03-01", hour: 20, minute: 0,
+                                      recurrence: .daily, extraTimes: [ClockTime(hour: 8, minute: 0)], endDay: "2026-03-03")
+        let all = (0..<8).map { ReminderCalendar.occurrence(item, index: $0, timeZone: zone) }
+        let labels = all.compactMap { $0.map { CalendarDay($0, timeZone: zone).iso + " " + String(calendar.component(.hour, from: $0)) } }
+        XCTAssertEqual(labels, ["2026-03-01 8", "2026-03-01 20", "2026-03-02 8", "2026-03-02 20", "2026-03-03 8", "2026-03-03 20"])
+        XCTAssertNil(all[6]); XCTAssertNil(all[7])
+        let morning = CalendarDay(iso: "2026-03-02")!.instant(hour: 9, minute: 0, timeZone: zone)!
+        XCTAssertEqual(ReminderCalendar.next(item, after: morning, timeZone: zone), all[3])
+        // Binary search across the end: the last dose, then nothing.
+        XCTAssertEqual(ReminderCalendar.next(item, after: all[4]!, timeZone: zone), all[5])
+        XCTAssertNil(ReminderCalendar.next(item, after: all[5]!, timeZone: zone))
+        // A one-off with two times ends after its second time; an end day is ignored for one-offs.
+        let once = ReminderDefinition(id: UUID(), title: "Drops", petName: "Milo", startDay: "2026-03-01", hour: 8, minute: 0,
+                                      recurrence: .never, extraTimes: [ClockTime(hour: 18, minute: 30)], endDay: "2026-02-01")
+        XCTAssertEqual(ReminderCalendar.next(once, after: all[0]!, timeZone: zone).map { calendar.component(.hour, from: $0) }, 18)
+        XCTAssertNil(ReminderCalendar.occurrence(once, index: 2, timeZone: zone))
+        // Monthly keeps both times on the clamped day; the interval applies to days, not to times.
+        let monthly = ReminderDefinition(id: UUID(), title: "Tablet", petName: "Milo", startDay: "2024-01-31", hour: 9, minute: 0,
+                                         recurrence: .monthly, interval: 2, extraTimes: [ClockTime(hour: 21, minute: 0)])
+        XCTAssertEqual(CalendarDay(ReminderCalendar.occurrence(monthly, index: 3, timeZone: zone)!, timeZone: zone).iso, "2024-03-31")
+        XCTAssertEqual(calendar.component(.hour, from: ReminderCalendar.occurrence(monthly, index: 3, timeZone: zone)!), 21)
+    }
+    // ADR 008: the widget lists the earliest pending items across pets, missed times included.
+    func testUpcomingCareOrderingLimitAndExclusions() {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let now = CalendarDay(iso: "2026-03-02")!.instant(hour: 12, minute: 0, timeZone: zone)!
+        // Started days ago and never marked done: only its first missed time is listed (review fix 2).
+        let daily = ReminderDefinition(id: UUID(), title: "Pill", petName: "Milo", startDay: "2026-02-20", hour: 8, minute: 0,
+                                       recurrence: .daily, extraTimes: [ClockTime(hour: 20, minute: 0)])
+        var disabled = ReminderDefinition(id: UUID(), title: "Off", petName: "Milo", startDay: "2026-03-02", hour: 13, minute: 0, recurrence: .daily)
+        disabled.isEnabled = false
+        let finished = ReminderDefinition(id: UUID(), title: "Done", petName: "Luna", startDay: "2026-02-01", hour: 9, minute: 0,
+                                          recurrence: .daily, completedThrough: now, endDay: "2026-02-03")
+        let visit = UpcomingCare(date: now.addingTimeInterval(3600), petName: "Luna", title: "Vet")
+        let past = UpcomingCare(date: now.addingTimeInterval(-3600), petName: "Luna", title: "Old visit")
+        let items = UpcomingCare.next(reminders: [daily, disabled, finished], appointments: [visit, past], now: now, limit: 3, timeZone: zone)
+        // The missed 20 Feb 08:00 stays first, once; then the visit and today's 20:00; the past appointment is gone.
+        XCTAssertEqual(items.map(\.title), ["Pill", "Vet", "Pill"])
+        XCTAssertEqual(items.map(\.date), items.map(\.date).sorted())
+        XCTAssertEqual(items.filter { $0.date < now }.count, 1)
+        XCTAssertEqual(CalendarDay(items[0].date, timeZone: zone).iso, "2026-02-20")
+        XCTAssertEqual(UpcomingCare.next(reminders: [daily], appointments: [], now: now, limit: 0, timeZone: zone), [])
+    }
+    func testClockTimeListParsing() {
+        XCTAssertEqual(ClockTime.list(""), [])
+        XCTAssertEqual(ClockTime.list("08:00,20:30"), [ClockTime(hour: 8, minute: 0), ClockTime(hour: 20, minute: 30)])
+        for invalid in ["8:00", "24:00", "08:60", "08:00,", "x", "08:00;09:00"] { XCTAssertNil(ClockTime.list(invalid), invalid) }
+        XCTAssertEqual(ClockTime.text([ClockTime(hour: 7, minute: 5)]), "07:05")
+        // Review fix 9: an oversized list is rejected before parsing.
+        XCTAssertNil(ClockTime.list(Array(repeating: "08:00", count: 5).joined(separator: ",")))
+        XCTAssertNil(ClockTime.list(String(repeating: "01:00,", count: 100_000) + "01:00"))
+    }
     // "distinguish date-only values from exact timestamps."
     func testDateOnlyRoundTrip() {
         XCTAssertNotNil(CalendarDay(iso: "2024-02-29"))

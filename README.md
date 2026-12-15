@@ -12,7 +12,7 @@ Create/edit/delete records from a pet's history. Add a reminder from a record's 
 ## Verification
 In Xcode select **Product > Test**. The shared scheme includes unit/integration and UI targets. Tests use in-memory/temporary stores; UI tests launch a separate DEBUG-only test store. They do not reset the normal app's database.
 
-For an isolated simulator run, use **bash scripts/verify.sh**. It creates/removes its own simulator (preferring the verified compact iPhone 17 layout), runs unit/StoreKit tests, installs the built app, runs UI flows and builds/analyzes Release. An existing simulator can be selected with DEVICE_ID; that simulator is never deleted by the script. Test artifacts stay under the reported temporary path. CI uses the same script and needs an Xcode version that supports this project format plus an installed iPhone runtime. CI has not been run on GitHub from this workspace.
+For an isolated simulator run, use **bash scripts/verify.sh**. It creates/removes its own simulator (preferring the verified compact iPhone 17 layout), runs unit/StoreKit tests, installs the built app, runs UI flows and builds/analyzes Release. An existing simulator can be selected with DEVICE_ID; that simulator is never deleted by the script. Test artifacts stay under the reported temporary path. CI uses the same script and needs an Xcode version that supports this project format plus an installed iPhone runtime. The GitHub workflow "iOS verification" ran once remotely (2026-11-14, `main`) and failed in the verify step.
 
 The script also loads two synthetic photo fixtures for the PhotosPicker UI test. When running that
 test directly from Xcode, first drag the two PNGs in PetCareTrackerUITests/Fixtures into the selected

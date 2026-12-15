@@ -59,10 +59,13 @@ struct ReminderDraft {
     var recurrence: RepeatRule = .never
     var interval = 1
     var isEnabled = true
+    var extraTimes: [ClockTime] = []
+    var endDay: String?
     init() {}
     init(_ reminder: Reminder) {
         title = reminder.title; startDay = reminder.startDay; hour = reminder.hour; minute = reminder.minute
         recurrence = reminder.recurrence; interval = reminder.interval; isEnabled = reminder.isEnabled
+        extraTimes = ClockTime.list(reminder.extraTimes) ?? []; endDay = reminder.endDay
     }
 }
 
@@ -156,20 +159,34 @@ struct ReminderDraft {
         guard CalendarDay(iso: draft.startDay) != nil, (0...23).contains(draft.hour), (0...59).contains(draft.minute),
               RepeatRule.intervals.contains(draft.interval) else { throw CareError.invalidDate }
         let interval = draft.recurrence == .never ? 1 : draft.interval
-        let value = reminder ?? Reminder(pet: pet, title: title, startDay: draft.startDay, hour: draft.hour, minute: draft.minute)
+        // All times of a day, sorted: the earliest is stored as hour:minute, the rest as extraTimes.
+        let times = [ClockTime(hour: draft.hour, minute: draft.minute)] + draft.extraTimes
+        guard times.allSatisfy(\.isValid), times.count <= ClockTime.maxPerDay else { throw CareError.invalidDate }
+        guard Set(times).count == times.count else { throw CareError.invalidTimes }
+        let sorted = times.sorted()
+        let endDay = draft.recurrence == .never ? nil : draft.endDay
+        if let endDay { guard CalendarDay(iso: endDay) != nil, endDay >= draft.startDay else { throw CareError.invalidDate } }
+        let extraTimes = ClockTime.text(Array(sorted.dropFirst()))
+        let value = reminder ?? Reminder(pet: pet, title: title, startDay: draft.startDay, hour: sorted[0].hour, minute: sorted[0].minute)
         if reminder == nil { context.insert(value) }
-        let changed = value.startDay != draft.startDay || value.hour != draft.hour || value.minute != draft.minute || value.recurrenceRaw != draft.recurrence.rawValue || value.interval != interval
+        let changed = value.startDay != draft.startDay || value.hour != sorted[0].hour || value.minute != sorted[0].minute || value.recurrenceRaw != draft.recurrence.rawValue || value.interval != interval
+            || value.extraTimes != extraTimes
         if changed || (!value.isEnabled && draft.isEnabled && draft.recurrence == .never) {
             value.completedThrough = nil
         }
-        value.title = title; value.startDay = draft.startDay; value.hour = draft.hour; value.minute = draft.minute
+        value.title = title; value.startDay = draft.startDay; value.hour = sorted[0].hour; value.minute = sorted[0].minute
         value.recurrenceRaw = draft.recurrence.rawValue; value.interval = interval; value.isEnabled = draft.isEnabled
+        value.extraTimes = extraTimes; value.endDay = endDay
         if let record { value.record = record }
         try commit(); return value
     }
     func completeReminder(_ reminder: Reminder, now: Date = Date()) throws {
-        reminder.completedThrough = max(now, ReminderCalendar.due(reminder.definition) ?? now)
-        if reminder.recurrence == .never { reminder.isEnabled = false }
+        // Marks the shown dose. Doses of earlier days are skipped with it; later doses of today stay due.
+        let endOfYesterday = Calendar.current.startOfDay(for: now).addingTimeInterval(-1)
+        let completed = ReminderCalendar.due(reminder.definition).map { max($0, endOfYesterday) } ?? now
+        reminder.completedThrough = completed
+        // A one-off with all its times done, or a course past its last dose, has nothing left to remind.
+        if ReminderCalendar.next(reminder.definition, after: completed) == nil { reminder.isEnabled = false }
         try commit()
     }
     func deleteReminder(_ reminder: Reminder) throws { context.delete(reminder); try commit() }

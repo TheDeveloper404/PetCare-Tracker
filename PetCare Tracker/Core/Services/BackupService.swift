@@ -45,6 +45,9 @@ nonisolated struct ReminderBackup: Codable, Sendable {
     let isEnabled: Bool
     let completedThrough: Date?
     let interval: Int?
+    // Optional so archives exported before treatment courses existed stay valid (ADR 008).
+    let extraTimes: String?
+    let endDay: String?
 }
 nonisolated struct WeightBackup: Codable, Sendable {
     let id: UUID
@@ -69,7 +72,8 @@ nonisolated struct ImportResult: Equatable, Sendable {
                 vetName: pet.vetName, vetPhone: pet.vetPhone, vetAddress: pet.vetAddress,
                 records: pet.records.map { RecordBackup(id: $0.id, category: $0.category, title: $0.title, day: $0.day, notes: $0.notes, appointmentAt: $0.appointmentAt) },
                 reminders: pet.reminders.map { ReminderBackup(id: $0.id, recordID: $0.record?.id, title: $0.title, startDay: $0.startDay,
-                    hour: $0.hour, minute: $0.minute, recurrence: $0.recurrence, isEnabled: $0.isEnabled, completedThrough: $0.completedThrough, interval: $0.interval) },
+                    hour: $0.hour, minute: $0.minute, recurrence: $0.recurrence, isEnabled: $0.isEnabled, completedThrough: $0.completedThrough, interval: $0.interval,
+                    extraTimes: $0.extraTimes, endDay: $0.endDay) },
                 weights: pet.weights.map { WeightBackup(id: $0.id, day: $0.day, kilograms: $0.kilograms, notes: $0.notes) })
         })
     }
@@ -106,6 +110,9 @@ nonisolated struct ImportResult: Equatable, Sendable {
                       CalendarDay(iso: reminder.startDay) != nil, (0...23).contains(reminder.hour),
                       (0...59).contains(reminder.minute), reminder.recordID.map({ recordIDs.contains($0) }) ?? true,
                       reminder.interval.map({ RepeatRule.intervals.contains($0) }) ?? true else { throw CareError.backup }
+                let times = ClockTime.list(reminder.extraTimes ?? "").map { [ClockTime(hour: reminder.hour, minute: reminder.minute)] + $0 }
+                guard let times, times.count <= ClockTime.maxPerDay, Set(times).count == times.count,
+                      reminder.endDay.map({ CalendarDay(iso: $0) != nil && $0 >= reminder.startDay }) ?? true else { throw CareError.backup }
             }
             for weight in pet.weights {
                 guard weights.insert(weight.id).inserted, CalendarDay(iso: weight.day) != nil,
@@ -183,10 +190,14 @@ nonisolated final class BackupImportWorker: Sendable {
                                 context.insert(record); recordMap[value.id] = record
                             }
                             for value in item.reminders {
+                                // Same canonical form as CareStore.saveReminder: earliest time first, sorted extras.
+                                let times = ([ClockTime(hour: value.hour, minute: value.minute)] + (ClockTime.list(value.extraTimes ?? "") ?? [])).sorted()
                                 let reminder = Reminder(id: value.id, pet: pet, title: value.title, startDay: value.startDay,
-                                    hour: value.hour, minute: value.minute, recurrence: value.recurrence, record: value.recordID.flatMap { recordMap[$0] })
+                                    hour: times[0].hour, minute: times[0].minute, recurrence: value.recurrence, record: value.recordID.flatMap { recordMap[$0] })
                                 reminder.isEnabled = value.isEnabled; reminder.completedThrough = value.completedThrough
                                 reminder.interval = value.interval ?? 1
+                                reminder.extraTimes = ClockTime.text(Array(times.dropFirst()))
+                                reminder.endDay = value.recurrence == .never ? nil : value.endDay
                                 context.insert(reminder)
                             }
                             for value in item.weights {

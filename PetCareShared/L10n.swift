@@ -2,7 +2,9 @@ import Foundation
 
 nonisolated enum L10n {
     static func text(_ key: String) -> String {
-        let language = UserDefaults.standard.string(forKey: "appLanguage") ?? "system"
+        let language = SharedStore.isExtension
+            ? SharedStore.language
+            : UserDefaults.standard.string(forKey: "appLanguage") ?? "system"
         if language != "system", let path = Bundle.main.path(forResource: language, ofType: "lproj"),
            let bundle = Bundle(path: path) {
             return bundle.localizedString(forKey: key, value: key, table: nil)
@@ -15,6 +17,7 @@ nonisolated enum CareError: String, LocalizedError, Sendable {
     case nameRequired = "Enter a name."
     case titleRequired = "Enter a title."
     case invalidDate = "Choose a valid date."
+    case invalidTimes = "Each reminder time must be different."
     case invalidWeight = "Enter a weight greater than zero."
     case premiumRequired = "Premium is required to add another pet or export a PDF."
     case importPremiumRequired = "Premium is required to import more than one pet profile."
