@@ -241,6 +241,8 @@ import XCTest
     // "Implement local data export and import/restore where practical."
     func testBackupExportAndImportFromSettings() {
         continueAfterFailure = false
+        // The full export/delete/import flow takes 7–8 minutes on the GitHub runner; verify.sh allows up to 600 s.
+        executionTimeAllowance = 600
         // Restoring next to an existing pet needs premium: free import cannot exceed one profile.
         let app = launch(premium: true)
         addPet(app, name: "Backup Milo")

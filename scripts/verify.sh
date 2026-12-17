@@ -42,7 +42,8 @@ xcrun simctl bootstatus "$verification_device" -b
 xcrun simctl addmedia "$verification_device" PetCareTrackerUITests/Fixtures/TestPhoto-*.png
 verification_arguments=(-project "PetCare Tracker.xcodeproj" -scheme "PetCare Tracker"
   -destination "platform=iOS Simulator,id=$verification_device" -derivedDataPath "$verification_output/DerivedData"
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300)
+  -parallel-testing-enabled NO -test-timeouts-enabled YES
+  -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600)
 xcodebuild "${verification_arguments[@]}" -configuration Debug -skip-testing:PetCareTrackerUITests test
 verification_app="$verification_output/DerivedData/Build/Products/Debug-iphonesimulator/PetCare Tracker.app"
 xcrun simctl install "$verification_device" "$verification_app"
